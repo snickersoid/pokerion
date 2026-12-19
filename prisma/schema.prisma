@@ -1,0 +1,285 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Auth ────────────────────────────────────────────────────
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  image          String?
+  platformPoints Int      @default(0)
+  globalChips    Int      @default(1000)
+  rating         Int      @default(1000)
+  gamesPlayed    Int      @default(0)
+  gamesWon       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  referredById String?
+  referredBy   User?   @relation("Referrals", fields: [referredById], references: [id])
+  referrals    User[]  @relation("Referrals")
+
+  ownedClubs       Club[]             @relation("ClubOwner")
+  clubMemberships  ClubMember[]
+  gamePlayers      GamePlayer[]
+  gameActions      GameAction[]
+  tournamentPlayers TournamentPlayer[]
+  transactions     Transaction[]
+  sentReferrals    Referral[]         @relation("Referrer")
+  receivedReferral Referral?          @relation("Referee")
+  quests           UserQuest[]
+}
+
+// ─── Clubs ───────────────────────────────────────────────────
+
+model Club {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  image       String?
+  rakePercent Float    @default(5)
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ownerId String
+  owner   User   @relation("ClubOwner", fields: [ownerId], references: [id])
+
+  members     ClubMember[]
+  games       Game[]
+  tournaments Tournament[]
+}
+
+enum ClubRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model ClubMember {
+  id        String   @id @default(cuid())
+  clubChips Int      @default(0)
+  role      ClubRole @default(MEMBER)
+  joinedAt  DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+  clubId String
+  club   Club   @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clubId])
+}
+
+// ─── Games ───────────────────────────────────────────────────
+
+enum GameType {
+  CASH
+  TOURNAMENT
+}
+
+enum GameStatus {
+  WAITING
+  PLAYING
+  FINISHED
+}
+
+enum ChipType {
+  PLATFORM_POINTS
+  CLUB_CHIPS
+  GLOBAL_CHIPS
+}
+
+model Game {
+  id         String     @id @default(cuid())
+  type       GameType   @default(CASH)
+  chipType   ChipType   @default(CLUB_CHIPS)
+  status     GameStatus @default(WAITING)
+  smallBlind Int        @default(10)
+  bigBlind   Int        @default(20)
+  maxPlayers Int        @default(9)
+  pot        Int        @default(0)
+  board      String[]   @default([])
+  deck       String[]   @default([])
+  dealerSeat Int        @default(0)
+  currentTurn Int?
+  round      String     @default("preflop")
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  clubId       String?
+  club         Club?        @relation(fields: [clubId], references: [id])
+  tournamentId String?
+  tournament   Tournament?  @relation(fields: [tournamentId], references: [id])
+
+  players GamePlayer[]
+  actions GameAction[]
+}
+
+enum PlayerStatus {
+  WAITING
+  ACTIVE
+  FOLDED
+  ALL_IN
+  OUT
+}
+
+model GamePlayer {
+  id        String       @id @default(cuid())
+  seatIndex Int
+  chips     Int
+  bet       Int          @default(0)
+  cards     String[]     @default([])
+  status    PlayerStatus @default(WAITING)
+
+  gameId String
+  game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([gameId, seatIndex])
+  @@unique([gameId, userId])
+}
+
+enum ActionType {
+  FOLD
+  CHECK
+  CALL
+  RAISE
+  ALL_IN
+  SMALL_BLIND
+  BIG_BLIND
+}
+
+model GameAction {
+  id        String     @id @default(cuid())
+  action    ActionType
+  amount    Int        @default(0)
+  round     String
+  createdAt DateTime   @default(now())
+
+  gameId String
+  game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// ─── Tournaments ─────────────────────────────────────────────
+
+enum TournamentStatus {
+  UPCOMING
+  REGISTERING
+  RUNNING
+  FINISHED
+  CANCELLED
+}
+
+model Tournament {
+  id          String           @id @default(cuid())
+  name        String
+  description String?
+  buyIn       Int              @default(100)
+  chipType    ChipType         @default(CLUB_CHIPS)
+  startingChips Int            @default(1500)
+  status      TournamentStatus @default(UPCOMING)
+  maxPlayers  Int              @default(50)
+  startTime   DateTime
+  prizePool   Int              @default(0)
+  blindLevel  Int              @default(1)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  clubId String?
+  club   Club?   @relation(fields: [clubId], references: [id])
+
+  players TournamentPlayer[]
+  games   Game[]
+}
+
+model TournamentPlayer {
+  id        String   @id @default(cuid())
+  placement Int?
+  prize     Int      @default(0)
+  isActive  Boolean  @default(true)
+  joinedAt  DateTime @default(now())
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+
+  @@unique([tournamentId, userId])
+}
+
+// ─── Economy ─────────────────────────────────────────────────
+
+enum TransactionType {
+  EARN
+  SPEND
+  CONVERT
+  BUY_IN
+  PRIZE
+  RAKE
+  REFERRAL_BONUS
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  type        TransactionType
+  chipType    ChipType
+  amount      Int
+  description String?
+  createdAt   DateTime        @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+// ─── Referrals ───────────────────────────────────────────────
+
+model Referral {
+  id           String   @id @default(cuid())
+  pointsEarned Int      @default(100)
+  createdAt    DateTime @default(now())
+
+  referrerId String
+  referrer   User   @relation("Referrer", fields: [referrerId], references: [id])
+  refereeId  String @unique
+  referee    User   @relation("Referee", fields: [refereeId], references: [id])
+}
+
+// ─── Quests ──────────────────────────────────────────────────
+
+model Quest {
+  id          String  @id @default(cuid())
+  title       String
+  description String
+  reward      Int
+  rewardType  ChipType @default(PLATFORM_POINTS)
+  target      Int      @default(1)
+  type        String
+
+  userQuests UserQuest[]
+}
+
+model UserQuest {
+  id        String   @id @default(cuid())
+  progress  Int      @default(0)
+  completed Boolean  @default(false)
+  claimedAt DateTime?
+  createdAt DateTime @default(now())
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  questId String
+  quest   Quest  @relation(fields: [questId], references: [id])
+
+  @@unique([userId, questId])
+}

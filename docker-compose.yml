@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pokerion-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pokerion
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: pokerion_db_2026
+      TZ: Europe/Moscow
+    volumes:
+      - pokerion-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: pokerion-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:<PASSWORD>@db:5432/pokerion?schema=public
+      NEXTAUTH_SECRET: pokerion-prod-secret-x8k2m9pQ4vR7nW5j
+      NEXTAUTH_URL: https://poker.babayoga.pro
+      AUTH_TRUST_HOST: "true"
+      NODE_ENV: production
+      PORT: "3090"
+      HOSTNAME: "0.0.0.0"
+      TZ: Europe/Moscow
+    ports:
+      - "3090:3090"
+
+volumes:
+  pokerion-pgdata:
